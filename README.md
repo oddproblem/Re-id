@@ -190,7 +190,7 @@ cd frontend
 npm run dev
 ```
 
-Open http://localhost:5173. The Vite dev server proxies `/api` to port 8000. API docs are at http://localhost:8000/docs. On Windows, `start.bat` starts both.
+Open http://localhost:5173. The Vite dev server proxies `/api` to port 8000. API docs are at http://localhost:8000/docs. On Windows, `start.bat` starts both. See [SETUP.md](SETUP.md) for more detailed Windows setup notes.
 
 ---
 
@@ -208,6 +208,17 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to port 8000. API
 | `GET` | `/api/retrain/status` | Re-index state and result. |
 | `GET` | `/api/stats/` | Persons indexed, videos, crops, feedback and disk usage. |
 | `GET` | `/api/crops/<file>` | Saved crop images. |
+
+---
+
+## Tests
+
+```bash
+pytest ml/tests/
+pytest backend/tests/
+```
+
+`ml/tests/test_mock_video.py` exists. The test files under `backend/tests/` are currently empty placeholders.
 
 ---
 
