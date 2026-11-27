@@ -92,3 +92,9 @@ Thumbs.db
 *.log
 pip_output.txt
 create_osnet_zip.py
+FOR argha.md
+
+# README screenshots (explicit exception to the *.png rule above)
+!docs/
+!docs/images/
+!docs/images/*.png
