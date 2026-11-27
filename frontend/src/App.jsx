@@ -6,7 +6,7 @@ import RetrainPage from './pages/RetrainPage'
 const tabs = [
   { id: 'search',  label: '🔍 Search Person' },
   { id: 'ingest',  label: '📹 Ingest CCTV' },
-  { id: 'retrain', label: '🔄 Re-Index' },
+  { id: 'retrain', label: '🧬 Fine-Tune' },
 ]
 
 /* ── Live stats badge in header ─────────────────────── */
