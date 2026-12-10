@@ -29,6 +29,10 @@ class ModelConfig:
     )
     frozen_layers: int = 33                  # stem(1) + layer1(9) + layer2(12) + partial layer3
     unfrozen_layers: int = 16                # Remaining layer3 + layer4
+    # The pretrained backbone is converted from InsightFace's ONNX file with onnx2torch,
+    # so layers are unfrozen by position: the last `unfrozen_layers` conv layers plus
+    # every parameter layer after the first of them (BN / PReLU / FC / BN head).
+    onnx_path: str = "~/.insightface/models/buffalo_l/w600k_r50.onnx"
 
     # Dropout
     dropout_rate: float = 0.4
@@ -93,9 +97,10 @@ class AugmentationConfig:
     # Input size
     input_size: Tuple[int, int] = (112, 112)  # ArcFace standard input
 
-    # Normalization (ImageNet stats)
-    mean: Tuple[float, float, float] = (0.485, 0.456, 0.406)
-    std: Tuple[float, float, float] = (0.229, 0.224, 0.225)
+    # Normalization: ArcFace w600k_r50 was trained on (pixel - 127.5) / 127.5,
+    # i.e. mean 0.5 / std 0.5 after ToTensor(). ImageNet stats would shift every input.
+    mean: Tuple[float, float, float] = (0.5, 0.5, 0.5)
+    std: Tuple[float, float, float] = (0.5, 0.5, 0.5)
 
 
 @dataclass

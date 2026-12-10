@@ -1,0 +1,63 @@
+{
+  "generated_utc": "2026-12-10T05:53:01+00:00",
+  "model": "InsightFace buffalo_l (RetinaFace det_10g + ArcFace w600k_r50)",
+  "pairs": 139,
+  "positives": 58,
+  "negatives": 81,
+  "queries": 4,
+  "crops_without_detectable_face": 24,
+  "precision_as_shown": 0.4173,
+  "roc_auc": 0.758,
+  "tar_at_far": {
+    "far_0.01": {
+      "tar": 0.6724,
+      "threshold": 0.2483
+    },
+    "far_0.05": {
+      "tar": 0.6897,
+      "threshold": 0.2119
+    },
+    "far_0.10": {
+      "tar": 0.7069,
+      "threshold": 0.1994
+    }
+  },
+  "far_resolution": 0.0123,
+  "best_f1_threshold": {
+    "threshold": 0.2454,
+    "f1": 0.8081,
+    "precision": 0.9756,
+    "recall": 0.6897
+  },
+  "mean_similarity": {
+    "correct": 0.1205,
+    "wrong": -0.0011
+  },
+  "per_query": {
+    "P1": {
+      "labelled": 38,
+      "correct": 19,
+      "precision_as_shown": 0.5,
+      "ap_reranked": 0.7993
+    },
+    "P2": {
+      "labelled": 38,
+      "correct": 12,
+      "precision_as_shown": 0.3158,
+      "ap_reranked": 0.8866
+    },
+    "P3": {
+      "labelled": 33,
+      "correct": 11,
+      "precision_as_shown": 0.3333,
+      "ap_reranked": 0.8249
+    },
+    "P4": {
+      "labelled": 30,
+      "correct": 16,
+      "precision_as_shown": 0.5333,
+      "ap_reranked": 0.9166
+    }
+  },
+  "mean_ap_reranked": 0.8569
+}

@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install light test dependencies (models are faked in conftest)
+        run: pip install fastapi httpx python-multipart pytest numpy faiss-cpu opencv-python-headless
+      - name: Run tests
+        working-directory: backend
+        env:
+          PYTHONPATH: "..:."
+        run: pytest -q tests

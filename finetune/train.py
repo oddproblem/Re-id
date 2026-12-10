@@ -41,50 +41,50 @@ def set_seed(seed: int):
 
 def load_backbone(config: Config) -> nn.Module:
     """
-    Load the pretrained ArcFace ResNet50 backbone from InsightFace.
+    Load the pretrained ArcFace ResNet50 (w600k_r50) as a trainable PyTorch module.
 
-    Freezes early layers (stem, layer1, layer2) and unfreezes
-    layer3 + layer4 for fine-tuning.
+    InsightFace ships this model only as ONNX, and `insightface.model_zoo.get_model`
+    returns an ONNX Runtime session that has no parameters to train. We convert
+    the ONNX graph with onnx2torch, which copies the exact pretrained weights into
+    an nn.Module, then freeze everything except the last `unfrozen_layers` conv
+    layers and every parameter layer after them (BN / PReLU / FC / BN head).
 
-    Architecture breakdown:
-        - stem:   1 conv layer   (FROZEN)
-        - layer1: 3 blocks × 3 = 9 conv layers  (FROZEN)
-        - layer2: 4 blocks × 3 = 12 conv layers (FROZEN)
-        - layer3: 6 blocks × 3 = 18 conv layers (UNFROZEN, last 7 layers)
-        - layer4: 3 blocks × 3 = 9 conv layers  (UNFROZEN)
-        Total: 49 conv layers, 16 unfrozen
-
-    Returns:
-        backbone: nn.Module with 512-dim output embeddings
+    Input: RGB float tensor [B, 3, 112, 112] normalised as (x - 0.5) / 0.5,
+    i.e. aligned 112x112 faces (see build_dataset.py).
+    Output: [B, 512] embeddings (not normalised; ArcFaceLoss normalises).
     """
-    from insightface.model_zoo import get_model
+    import os
 
-    # Load pretrained w600k_r50
-    model = get_model("buffalo_l")
+    import onnx
+    from onnx2torch import convert
 
-    # The recognition model outputs 512-dim embeddings
-    backbone = model.models["recognition"]
+    onnx_path = os.path.expanduser(config.model.onnx_path)
+    if not os.path.exists(onnx_path):
+        raise FileNotFoundError(
+            f"{onnx_path} not found. Run the app once (it downloads buffalo_l) "
+            "or set ModelConfig.onnx_path."
+        )
+    backbone = convert(onnx.load(onnx_path))
 
-    # Freeze strategy: freeze all, then selectively unfreeze
-    for param in backbone.parameters():
-        param.requires_grad = False
+    # Modules that own parameters, in graph (forward) order.
+    param_modules = [m for m in backbone.modules() if any(True for _ in m.parameters(recurse=False))]
+    conv_idx = [i for i, m in enumerate(param_modules) if isinstance(m, nn.Conv2d)]
+    n_unfreeze = config.model.unfrozen_layers
+    if n_unfreeze > len(conv_idx):
+        raise ValueError(f"model has {len(conv_idx)} conv layers, cannot unfreeze {n_unfreeze}")
+    first_trainable = conv_idx[-n_unfreeze]
 
-    # Unfreeze layer3 and layer4 (last 2 residual blocks)
-    unfrozen_count = 0
-    for name, param in backbone.named_parameters():
-        if any(block in name for block in config.model.unfrozen_blocks):
-            param.requires_grad = True
-            unfrozen_count += 1
+    for p in backbone.parameters():
+        p.requires_grad = False
+    for m in param_modules[first_trainable:]:
+        for p in m.parameters(recurse=False):
+            p.requires_grad = True
 
     trainable = sum(p.numel() for p in backbone.parameters() if p.requires_grad)
     total = sum(p.numel() for p in backbone.parameters())
-
-    print(f"[Backbone] Total parameters: {total:,}")
-    print(f"[Backbone] Trainable parameters: {trainable:,} ({100*trainable/total:.1f}%)")
-    print(f"[Backbone] Unfrozen param groups: {unfrozen_count}")
-    print(f"[Backbone] Frozen blocks: {config.model.frozen_blocks}")
-    print(f"[Backbone] Unfrozen blocks: {config.model.unfrozen_blocks}")
-
+    print(f"[Backbone] Converted {onnx_path} with onnx2torch")
+    print(f"[Backbone] Conv layers: {len(conv_idx)}, unfrozen: last {n_unfreeze}")
+    print(f"[Backbone] Trainable parameters: {trainable:,} / {total:,} ({100*trainable/total:.1f}%)")
     return backbone
 
 

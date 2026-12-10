@@ -125,30 +125,55 @@ The tab shows the ArcFace fine-tuning setup (backbone, frozen and unfrozen layer
 
 ---
 
+## Evaluation on real feedback labels
+
+People marked 139 unique search results Correct or Wrong on the Search page (58 correct, 81 wrong, 4 query people, footage from one campus). `eval/evaluate_feedback.py` re-embeds every query and crop with the deployed model and scores the cosine similarity against those human labels. Full report: [`eval/results/feedback_eval.md`](eval/results/feedback_eval.md).
+
+| Metric | Value |
+|---|---|
+| Precision of the top-30 results people labelled, as shown | 41.7% |
+| ROC-AUC, cosine similarity separating correct from wrong | 0.758 |
+| TAR at FAR 1% (zero false accepts out of 81) | 67.2% |
+| F1-optimal similarity threshold | 0.245: precision 97.6%, recall 69.0% |
+| Mean AP when the labelled results are re-ranked by similarity | 0.857 |
+
+What this shows: the search returns a fixed top-30 with no cut-off, so most wrong results are low-similarity filler. A threshold near 0.25 would have removed almost all wrong matches (1 false accept in 81) while keeping 69% of correct ones. 24 of the 139 crops had no face the detector could find on re-embedding, which caps recall. These are small numbers from one deployment, not a benchmark result.
+
+```bash
+python -m eval.evaluate_feedback   # writes eval/results/feedback_eval.{md,json}
+```
+
+`eval/metrics.py` also provides Rank-k (CMC), mAP and TAR@FAR for a standard probe/gallery benchmark with identity labels, so the same code can score a public surveillance-face dataset.
+
+---
+
 ## Fine-tuning module (`finetune/`)
 
 A standalone PyTorch module that fine-tunes the ArcFace backbone with an additive angular margin loss.
 
 | Item | Value |
 |---|---|
-| Backbone | ResNet50 (`w600k_r50`), last residual stages (`layer3`, `layer4`) unfrozen |
+| Backbone | ArcFace iResNet-50 (`w600k_r50`), converted from InsightFace's ONNX file to PyTorch with `onnx2torch` (exact pretrained weights); last 16 of 53 conv layers and the embedding head unfrozen |
 | Head / loss | ArcFace margin head, margin 0.5, scale 64, dropout 0.4 |
 | Optimizer | AdamW, LR 3e-4 for the head and 0.1x that for the backbone, weight decay 5e-4 |
 | Scheduler | CosineAnnealingLR, `T_max=12`, `eta_min=1e-6` |
 | Training | 12 epochs, batch size 32, AMP, gradient clipping 1.0, early stopping (patience 3, on validation accuracy) |
-| Augmentation | RandAugment (n=2, m=9), horizontal flip, color jitter, resize to 112 x 112 |
+| Augmentation | RandAugment (n=2, m=9), horizontal flip, color jitter, 112 x 112 aligned faces normalised to (x - 0.5) / 0.5 as ArcFace expects |
 | Split | random 80 / 20 train / validation |
 
 ```bash
 cd finetune
 pip install -r requirements.txt
 
-python train.py --data_dir ../data/crops --epochs 12 --lr 3e-4
+python build_dataset.py            # Correct-labelled feedback -> aligned faces per identity
+python train.py --data_dir ../data/finetune_dataset --epochs 12 --lr 3e-4
 python evaluate.py --model_path checkpoints/best_model.pth
 python export_model.py --checkpoint checkpoints/best_model.pth --output ../ml/weights/
 ```
 
-`finetune/dataset.py` expects one sub-folder per identity (`data/crops/person_001/*.jpg`, and so on) and skips identities with fewer than 2 crops. The ingestion pipeline writes a flat folder of crops, so you need to sort them into identity folders first. The exported weights are not loaded by the inference pipeline automatically.
+`build_dataset.py` turns the human feedback into training data: each query person's Correct-labelled crops become one identity folder of ArcFace-aligned 112 x 112 faces (current labels give 55 faces across 4 identities). That is enough to exercise the loop, not to train a better model: more labelled identities are needed before fine-tuning can beat the pretrained weights, and any gain should be checked with `python -m eval.evaluate_feedback`. The exported weights are not loaded by the inference pipeline automatically.
+
+Earlier versions loaded the backbone with `insightface.model_zoo.get_model`, which returns an ONNX Runtime session with no trainable parameters, and normalised with ImageNet statistics. Both are fixed.
 
 ---
 
@@ -214,11 +239,17 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to port 8000. API
 ## Tests
 
 ```bash
-pytest ml/tests/
-pytest backend/tests/
+cd backend
+PYTHONPATH="..:." pytest -q tests     # 15 tests, about 3 s, no GPU or model download
 ```
 
-`ml/tests/test_mock_video.py` exists. The test files under `backend/tests/` are currently empty placeholders.
+The tests fake the YOLO / DeepSORT / InsightFace models so they run anywhere, including GitHub Actions on every push:
+
+- `unit/test_faiss_store.py`: ranking and metadata, save/load, rebuild, concurrent add + search under the lock
+- `unit/test_eval_metrics.py`: ROC-AUC, TAR@FAR, F1 threshold, AP, Rank-k, mAP
+- `integration/test_api.py`: search ranking and crop URLs, invalid image, no face found, feedback persistence and stats, payload validation
+
+`ml/tests/test_mock_video.py` is a manual smoke test that needs the real models.
 
 ---
 
@@ -244,7 +275,8 @@ frontend/src/
   App.jsx                   Tabs and live stats badges
   pages/                    SearchPage, IngestPage, RetrainPage
   components/ResultCard.jsx Match card with feedback buttons
-finetune/                   ArcFace fine-tuning (train, evaluate, export)
+finetune/                   ArcFace fine-tuning (build_dataset, train, evaluate, export)
+eval/                       Metrics + evaluation on human feedback labels (results/ holds the report)
 scripts/                    Model download, test video generator, import checks
 docs/images/                README screenshots
 data/                       Runtime data (git-ignored): uploads, crops, FAISS index, feedback
@@ -256,7 +288,8 @@ data/                       Runtime data (git-ignored): uploads, crops, FAISS in
 
 - **Face confidence** on the result cards is the stored quality score (`det_score x face area in pixels`) printed with a `%` sign. That is why the screenshots show values like `44760%`. It is not a probability.
 - **Fine-Tune tab vs. `finetune/`:** the tab re-indexes crops only (see above). Training is a separate CLI step.
-- **No saved evaluation results yet.** The repo has no Rank-1 or mAP numbers, and the files in `backend/tests/` are empty.
+- **Small evaluation set.** The feedback evaluation covers 139 labelled pairs and 4 people. No public benchmark (Rank-1 / mAP) has been run yet.
+- **No similarity cut-off.** Search always returns the top-k. The evaluation suggests a threshold near 0.25 cosine; it is not applied in the API yet.
 - **Face-only matching.** A person whose face is not visible to the detector is not indexed. Search returns the top-k nearest vectors even when none is a true match, so use the Correct / Wrong feedback to judge results.
 - Ingestion job state is held in memory and is lost on server restart. The FAISS index itself is persisted.
 
