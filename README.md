@@ -4,6 +4,10 @@ Search a face photo against indexed CCTV footage and get back every camera, loca
 
 Videos are processed in the background: **YOLOv8** finds people, **DeepSORT** tracks them, **InsightFace (RetinaFace-family detector + ArcFace `w600k_r50`)** produces 512-d face embeddings, and **FAISS** stores them for cosine-similarity search. A **FastAPI** backend serves a **React** dashboard. Users mark each search result Correct or Wrong, and those labels are stored for later fine-tuning.
 
+![How the pipeline works](docs/images/pipeline-animation.gif)
+
+*Animated walkthrough: camera feeds, frame sampling, detect/track/embed, storage, then a query photo through the CNN to a ranked match. The interactive version with a timeline is [`docs/pipeline-animation.html`](docs/pipeline-animation.html); re-render the GIF with `python scripts/render_animation.py`.*
+
 ---
 
 ## Architecture
