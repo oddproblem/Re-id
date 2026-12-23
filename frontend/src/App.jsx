@@ -1,108 +1,61 @@
-import React, { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { getStats } from './api'
 import SearchPage from './pages/SearchPage'
 import IngestPage from './pages/IngestPage'
-import RetrainPage from './pages/RetrainPage'
+import IndexPage from './pages/IndexPage'
 
-const tabs = [
-  { id: 'search',  label: '🔍 Search Person' },
-  { id: 'ingest',  label: '📹 Ingest CCTV' },
-  { id: 'retrain', label: '🧬 Fine-Tune' },
+const PAGES = [
+  { id: 'search', label: 'Find a person' },
+  { id: 'ingest', label: 'Add footage' },
+  { id: 'index', label: 'Index' },
 ]
 
-/* ── Live stats badge in header ─────────────────────── */
-function StatsBadge() {
+export default function App() {
+  const [page, setPage] = useState('search')
   const [stats, setStats] = useState(null)
+  const [offline, setOffline] = useState(false)
 
-  const fetchStats = async () => {
+  const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/stats/')
-      if (res.ok) setStats(await res.json())
-    } catch (_) {}
-  }
-
-  useEffect(() => {
-    fetchStats()
-    const id = setInterval(fetchStats, 10000)  // refresh every 10s
-    return () => clearInterval(id)
+      setStats(await getStats())
+      setOffline(false)
+    } catch {
+      setOffline(true)
+    }
   }, [])
 
-  if (!stats) return null
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- first load, then every 10 s
+    refresh()
+    const id = setInterval(refresh, 10000)
+    return () => clearInterval(id)
+  }, [refresh])
 
   return (
-    <div className="hidden sm:flex items-center gap-3 text-xs text-gray-400">
-      <span className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-full px-3 py-1.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-        <span className="text-white font-mono font-semibold">{stats.persons_indexed}</span>
-        <span>persons indexed</span>
-      </span>
-      <span className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-full px-3 py-1.5">
-        <span>📹</span>
-        <span className="text-white font-mono font-semibold">{stats.videos_uploaded}</span>
-        <span>videos</span>
-      </span>
-      {stats.feedback?.total > 0 && (
-        <span className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-full px-3 py-1.5">
-          <span>💬</span>
-          <span className="text-white font-mono font-semibold">{stats.feedback.total}</span>
-          <span>feedback</span>
-        </span>
-      )}
-    </div>
-  )
-}
-
-function App() {
-  const [activeTab, setActiveTab] = useState('search')
-
-  return (
-    <div className="min-h-screen">
-      {/* ── Header ─────────────────────────────── */}
-      <header className="border-b border-white/10 backdrop-blur-md bg-white/5 sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center gap-6 flex-wrap">
-          <h1 className="text-2xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 shrink-0">
-            ReID Surveillance
-          </h1>
-
-          <nav className="flex gap-1">
-            {tabs.map(t => (
-              <button
-                key={t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
-                  activeTab === t.id
-                    ? 'bg-white/15 text-white shadow-lg shadow-blue-500/10'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                {t.label}
+    <>
+      <header className="top">
+        <div className="wrap top-row">
+          <h1>Sightings</h1>
+          <nav aria-label="Pages">
+            {PAGES.map((p) => (
+              <button key={p.id} onClick={() => setPage(p.id)} aria-current={page === p.id ? 'page' : undefined}>
+                {p.label}
               </button>
             ))}
           </nav>
-
-          <div className="ml-auto">
-            <StatsBadge />
-          </div>
+          <p className="top-stats">
+            {offline
+              ? 'Server not answering'
+              : stats && `${stats.persons_indexed.toLocaleString()} faces from ${stats.videos_uploaded} recording${stats.videos_uploaded === 1 ? '' : 's'}`}
+          </p>
         </div>
       </header>
-
-      {/* ── Main Content ──────────────────────
-           All pages stay mounted (never unmount) so
-           in-flight jobs, state, and fetch calls survive
-           tab switches.  Only the active tab is visible.
-      ──────────────────────────────────────── */}
-      <main className="max-w-7xl mx-auto px-6 py-8">
-        <div style={{ display: activeTab === 'search'  ? undefined : 'none' }}>
-          <SearchPage />
-        </div>
-        <div style={{ display: activeTab === 'ingest'  ? undefined : 'none' }}>
-          <IngestPage />
-        </div>
-        <div style={{ display: activeTab === 'retrain' ? undefined : 'none' }}>
-          <RetrainPage isActive={activeTab === 'retrain'} />
-        </div>
+      {/* Pages stay mounted so uploads and searches carry on when you switch. */}
+      <main className="wrap">
+        <div hidden={page !== 'search'}><SearchPage stats={stats} onAddFootage={() => setPage('ingest')} /></div>
+        <div hidden={page !== 'ingest'}><IngestPage onIndexed={refresh} /></div>
+        <div hidden={page !== 'index'}><IndexPage stats={stats} offline={offline} refresh={refresh} /></div>
       </main>
-    </div>
+    </>
   )
 }
-
-export default App

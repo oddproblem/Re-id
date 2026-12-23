@@ -2,7 +2,7 @@
 
 Search a face photo against indexed CCTV footage and get back every camera, location and timestamp where that person appeared.
 
-Videos are processed in the background: **YOLOv8** finds people, **DeepSORT** tracks them, **InsightFace (RetinaFace-family detector + ArcFace `w600k_r50`)** produces 512-d face embeddings, and **FAISS** stores them for cosine-similarity search. A **FastAPI** backend serves a **React** dashboard. Users mark each search result Correct or Wrong, and those labels are stored for later fine-tuning.
+Videos are processed in the background: **YOLOv8** finds people, **DeepSORT** tracks them, **InsightFace (RetinaFace-family detector + ArcFace `w600k_r50`)** produces 512-d face embeddings, and **FAISS** stores them for cosine-similarity search. A **FastAPI** backend serves a **React** dashboard. Users mark each search result Same person or Not them, and those labels are stored for later fine-tuning.
 
 ![How the pipeline works](docs/images/pipeline-animation.gif)
 
@@ -17,7 +17,7 @@ flowchart LR
     subgraph UI["React + Vite dashboard (port 5173)"]
         T1["Search Person"]
         T2["Ingest CCTV"]
-        T3["Fine-Tune"]
+        T3["Index"]
     end
 
     subgraph API["FastAPI backend (port 8000)"]
@@ -54,7 +54,7 @@ flowchart LR
     T2 -->|"video, camera_id, location"| R2
     T1 -->|"face photo"| R1
     T1 -->|"Correct / Wrong"| R3
-    T3 -->|"Start Fine-Tuning"| R4
+    T3 -->|"Rebuild index"| R4
     T3 --> R5
 
     R2 --> UP
@@ -86,31 +86,31 @@ flowchart LR
 
 ## How to use it
 
-### 1. Search a person
+### 1. Find a person
 
-Upload a photo with a clearly visible face, then click **Search All Cameras**. Matches appear below.
+Add a photo with a clearly visible face. The search starts at once.
 
-![Search by face](docs/images/search-person.png)
+![Empty search page](docs/images/search-person.png)
 
-Each result card shows the match crop, camera ID, similarity (%), location, the time offset into the source video, and **Correct / Wrong** buttons. Each click is saved to `data/feedback/feedback.jsonl`.
+The timeline shows one lane per recording. Each amber bar is a sighting, placed at its time in that recording, and a taller bar is a closer match. Click a bar to jump to the face behind it. Results under the similarity cut-off stay hidden until you ask for them. The cut-off starts at 0.25, close to the best value measured in `eval/results/feedback_eval.md`, and you can move it.
 
-![Search results](docs/images/search-results.png)
+![Search results with a timeline](docs/images/search-results.png)
 
-### 2. Ingest CCTV footage
+Mark each result as **Same person** or **Not them**. Each click is saved to `data/feedback/feedback.jsonl`.
 
-Choose a video, enter a **Camera ID** and **Location**, and start ingestion. The job runs in the background and you can keep searching while it works. The page polls `/api/ingest/status/{job_id}` and shows the elapsed time and the total number of persons indexed.
+### 2. Add footage
 
-![Ingest CCTV](docs/images/ingest-cctv.png)
+Choose one or more videos. The camera and place are read from the filename (`MainEntrance_CAM01.mp4`) and can be edited. Uploads run one after another, and processing runs in the background while you keep searching. The page polls `/api/ingest/status/{job_id}` every two seconds.
 
-### 3. Fine-Tune tab
+![Adding recordings](docs/images/ingest-cctv.png)
 
-The tab shows the ArcFace fine-tuning setup (backbone, frozen and unfrozen layers, hyperparameters) and a summary of the training data: identity classes, training samples, source videos and feedback labels.
+### 3. Index
 
-![Fine-tune model features](docs/images/finetune-model-features.png)
+Shows what is stored and how the results were marked. **Rebuild index** calls `POST /api/retrain/start`, which re-embeds every image in `data/crops/` with the current ArcFace model and rebuilds the FAISS index, keeping each crop's camera, location and timestamp. It does not train the model. Training lives in `finetune/` and runs from the command line (see below).
 
-![Start fine-tuning](docs/images/finetune-start.png)
+![Index page](docs/images/index-page.png)
 
-> **What the button does today:** **Start Fine-Tuning** calls `POST /api/retrain/start`. That endpoint re-embeds every image in `data/crops/` with the current ArcFace model and rebuilds the FAISS index, keeping each crop's camera, location and timestamp. It does not run gradient training, and the epoch counter on the page is only a visual animation. Actual training lives in `finetune/` and runs from the command line (see below).
+The screenshots use drawn faces and made-up numbers.
 
 ---
 
@@ -277,7 +277,7 @@ ml/
     faiss_index.py          Thread-safe FAISS store with disk persistence
 frontend/src/
   App.jsx                   Tabs and live stats badges
-  pages/                    SearchPage, IngestPage, RetrainPage
+  pages/                    SearchPage, IngestPage, IndexPage
   components/ResultCard.jsx Match card with feedback buttons
 finetune/                   ArcFace fine-tuning (build_dataset, train, evaluate, export)
 eval/                       Metrics + evaluation on human feedback labels (results/ holds the report)
@@ -290,8 +290,7 @@ data/                       Runtime data (git-ignored): uploads, crops, FAISS in
 
 ## Known limitations
 
-- **Face confidence** on the result cards is the stored quality score (`det_score x face area in pixels`) printed with a `%` sign. That is why the screenshots show values like `44760%`. It is not a probability.
-- **Fine-Tune tab vs. `finetune/`:** the tab re-indexes crops only (see above). Training is a separate CLI step.
+- **`/api/retrain` rebuilds the index only.** It does not change the model. Training is a separate command-line step in `finetune/`.
 - **Small evaluation set.** The feedback evaluation covers 139 labelled pairs and 4 people. No public benchmark (Rank-1 / mAP) has been run yet.
 - **No similarity cut-off.** Search always returns the top-k. The evaluation suggests a threshold near 0.25 cosine; it is not applied in the API yet.
 - **Face-only matching.** A person whose face is not visible to the detector is not indexed. Search returns the top-k nearest vectors even when none is a true match, so use the Correct / Wrong feedback to judge results.
